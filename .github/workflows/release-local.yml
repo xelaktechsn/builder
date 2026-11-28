@@ -94,6 +94,14 @@ jobs:
           grep -q '"identifier": "com.jollofstock.local"' src-tauri/tauri.local.conf.json || { echo "FATAL: local overlay identifier missing"; exit 1; }
           [ -z "${VITE_API_URL:-}" ] || { echo "FATAL: VITE_API_URL must not be set for the local edition"; exit 1; }
 
+      - name: Guard the PostgreSQL archive pin
+        # Fails fast when no SHA-256 is pinned for this target in
+        # scripts/local/postgresql-archive.sha256 (the archive itself is
+        # checked right after the build, before anything is collected).
+        shell: bash
+        working-directory: app
+        run: scripts/local/verify-pg-archive.sh --pin-only ${{ env.RUST_TARGET }}
+
       - name: Build the API sidecar tree (dist + production node_modules)
         # Runs on the Windows runner on purpose: bcrypt's native addon is
         # fetched for the host at npm ci.
@@ -133,6 +141,15 @@ jobs:
         with:
           projectPath: app
           args: --config src-tauri/tauri.local.conf.json --target ${{ env.RUST_TARGET }} --features local-server
+
+      - name: Verify the embedded PostgreSQL archive digest
+        # postgresql_embedded only checks the archive against a .sha256 from
+        # the same GitHub release (or not at all), and reuses a cached copy
+        # restored by rust-cache. Compare what was embedded with the pinned
+        # digest; a mismatch fails the job, so nothing is collected or published.
+        shell: bash
+        working-directory: app
+        run: scripts/local/verify-pg-archive.sh ${{ env.RUST_TARGET }}
 
       - name: Collect bundle artifacts
         shell: bash
